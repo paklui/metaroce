@@ -66,6 +66,11 @@ class RdmaGenReceiver : public RdmaGenResponder {
   // if no data is available. RcBuffer's token field should not be modified.
   RcBuffer fetchDataReadyBuffer();
 
+  // Returns the buffer that incoming RDMA writes for |qpIdx| land in (the
+  // address and MR advertised to the requester). For write-with-immediate the
+  // data goes here, not into the receive buffer posted for the immediate.
+  void* getWriteTargetBuffer(uint32_t qpIdx);
+
   // Returns RcBuffer back to the receiver's pool for RC recv WR.
   void returnBuffer(const RcBuffer& rcBuf);
 

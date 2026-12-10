@@ -653,11 +653,17 @@ int serverMain(
         if (verifyPayload && rcBuf.buf != nullptr) {
           // For GPU memory, copy the received bytes to a host staging buffer
           // first; the verify helpers read through a host pointer.
-          const void* verifySrc = rcBuf.buf;
+          // With write-with-immediate the payload is written to the MR target
+          // advertised to the requester, not into the receive buffer that was
+          // posted for the immediate, so verify that target.
+          void* const payloadBuf = opType == OperationType::WriteImmediate
+              ? serverDerived->getWriteTargetBuffer(rcBuf.qp_idx)
+              : rcBuf.buf;
+          const void* verifySrc = payloadBuf;
           if (isDeviceMemoryMode(params.rdma_mode)) {
             payloadStage.resize(rcBuf.len);
             copyBufferToHost(
-                params.rdma_mode, payloadStage.data(), rcBuf.buf, rcBuf.len);
+                params.rdma_mode, payloadStage.data(), payloadBuf, rcBuf.len);
             verifySrc = payloadStage.data();
           }
           if (!fileData.empty()) {

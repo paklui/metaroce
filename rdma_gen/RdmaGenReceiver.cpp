@@ -98,6 +98,13 @@ RcBuffer RdmaGenReceiver::fetchDataReadyBuffer() {
   return RcBuffer();
 }
 
+void* RdmaGenReceiver::getWriteTargetBuffer(uint32_t qpIdx) {
+  // Mirrors the MR the control server hands to write requesters: the whole
+  // block with --use_block, otherwise the qpIdx-th buffer. Use the buffer
+  // pointer (not the MR address, which can be an offset for dmabuf MRs).
+  return endpoint_->getBuffer(params().use_block ? 0 : qpIdx);
+}
+
 void RdmaGenReceiver::returnBuffer(const RcBuffer& rcBuf) {
   poolManager_->moveFromPendingToWaiting(rcBuf.qp_idx, rcBuf.token);
   postRecv(rcBuf.token, rcBuf.qp_idx);
