@@ -416,7 +416,10 @@ void RocmMemory::regBlock(int buffer_cap) {
     auto mr = ctx()->pd_adapter->registerDmabuf(
         0, // offset
         len, // length
-        0, // iova (let the driver choose)
+        // iova = GPU VA: work requests carry GPU virtual addresses, so the
+        // MR must be keyed by the same VA (iova 0 gives a local protection
+        // error on NICs that honor the iova).
+        reinterpret_cast<uint64_t>(ctx()->gpu_buffers[0]), // iova
         dmabufFd,
         IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
             IBV_ACCESS_REMOTE_READ);
@@ -463,7 +466,8 @@ void RocmMemory::regBuffers(int buffer_cap) {
         auto mr = ctx()->pd_adapter->registerDmabuf(
             0, // offset
             len, // length
-            0, // iova (let the driver choose)
+            // iova = GPU VA (see regBlock)
+            reinterpret_cast<uint64_t>(ctx()->gpu_buffers[idx]), // iova
             dmabufFd,
             IBV_ACCESS_LOCAL_WRITE | IBV_ACCESS_REMOTE_WRITE |
                 IBV_ACCESS_REMOTE_READ);
