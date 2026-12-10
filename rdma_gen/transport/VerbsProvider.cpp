@@ -533,7 +533,8 @@ bool VerbsPeer::modifyRcQpErr() {
   return confirmQpModifiedToState(ret, IBV_QPS_ERR, "ERR");
 }
 
-VerbsMr::VerbsMr(ibv_mr* mr, VerbsDomain* domain) : mr_(mr), domain_(domain) {}
+VerbsMr::VerbsMr(ibv_mr* mr, VerbsDomain* domain, void* addrOverride)
+    : mr_(mr), domain_(domain), addrOverride_(addrOverride) {}
 
 VerbsMr::~VerbsMr() {
   if (mr_) {
@@ -542,7 +543,7 @@ VerbsMr::~VerbsMr() {
 }
 
 void* VerbsMr::addr() const {
-  return mr_->addr;
+  return addrOverride_ != nullptr ? addrOverride_ : mr_->addr;
 }
 
 size_t VerbsMr::length() const {
@@ -688,7 +689,8 @@ std::unique_ptr<ITransportMr> VerbsDomain::registerDmabuf(
       iova,
       fd,
       access_flags);
-  return std::make_unique<VerbsMr>(mr, this);
+  return std::make_unique<VerbsMr>(
+      mr, this, reinterpret_cast<void*>(static_cast<uintptr_t>(iova)));
 }
 
 namespace {
