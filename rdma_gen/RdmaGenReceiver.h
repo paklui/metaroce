@@ -83,6 +83,11 @@ class RdmaGenReceiver : public RdmaGenResponder {
   // when none is ready. It keeps returning buffers after stop().
   std::optional<RcBuffer> takeReadyBuffer();
 
+  // Returns the buffer that incoming RDMA writes for |qpIdx| land in (the
+  // address and MR advertised to the requester). For write-with-immediate the
+  // data goes here, not into the receive buffer posted for the immediate.
+  void* getWriteTargetBuffer(uint32_t qpIdx);
+
   // Returns RcBuffer back to the receiver's pool for RC recv WR.
   void returnBuffer(const RcBuffer& rcBuf);
 
