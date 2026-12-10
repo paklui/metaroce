@@ -133,9 +133,15 @@ class VerbsPeer : public ITransportPeer {
 class VerbsMr : public ITransportMr {
   ibv_mr* mr_;
   VerbsDomain* domain_;
+  // If set, addr() returns this instead of mr->addr. Needed for dmabuf MRs:
+  // ibv_reg_dmabuf_mr() sets mr->addr to the offset, not the iova.
+  void* addrOverride_;
 
  public:
-  explicit VerbsMr(ibv_mr* mr, VerbsDomain* domain);
+  explicit VerbsMr(
+      ibv_mr* mr,
+      VerbsDomain* domain,
+      void* addrOverride = nullptr);
   ~VerbsMr() override;
 
   VerbsMr(const VerbsMr&) = delete;
