@@ -24,7 +24,26 @@
 #include <string>
 #include <vector>
 
+#include "rdma_gen/memory/RdmaGenRdmaMode.h"
+
 namespace facebook::neteng::ai::rdma_gen {
+
+// The fill/verify helpers below read and write through a host pointer. Buffers
+// handed out by the requester/responder live in GPU memory when rdma_mode is
+// rocm (or gpu), where a host memset/memcmp faults. For those modes build or
+// check the payload in a host staging buffer and move it with the helpers
+// here. For rdma_mode=cpu the copy is a plain memcpy.
+bool isDeviceMemoryMode(RdmaMode::Value mode);
+void copyHostToBuffer(
+    RdmaMode::Value mode,
+    void* dst,
+    const void* src,
+    size_t len);
+void copyBufferToHost(
+    RdmaMode::Value mode,
+    void* dst,
+    const void* src,
+    size_t len);
 
 // Fill a buffer with the deterministic, sequential character pattern in
 // a-z,A-Z,1-9.

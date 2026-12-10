@@ -21,6 +21,10 @@
 #include <fstream>
 #include <string_view>
 
+#ifndef NO_ROCM
+#include <hip/hip_runtime_api.h>
+#endif
+
 #include <fmt/format.h>
 #include <folly/Random.h>
 #include <folly/hash/Checksum.h>
@@ -31,6 +35,58 @@ namespace facebook::neteng::ai::rdma_gen {
 // a-z, A-Z, 1-9: 61 characters total
 const std::string_view kPatternChars =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ123456789";
+
+bool isDeviceMemoryMode(RdmaMode::Value mode) {
+  return mode == RdmaMode::RocmRdma || mode == RdmaMode::GpuRdma;
+}
+
+static void copyViaDevice(
+    RdmaMode::Value mode,
+    void* dst,
+    const void* src,
+    size_t len,
+    bool toDevice) {
+  if (!isDeviceMemoryMode(mode)) {
+    std::memcpy(dst, src, len);
+    return;
+  }
+#ifndef NO_ROCM
+  if (mode == RdmaMode::RocmRdma) {
+    const hipError_t err = hipMemcpy(
+        dst,
+        src,
+        len,
+        toDevice ? hipMemcpyHostToDevice : hipMemcpyDeviceToHost);
+    CHECK_EQ(err, hipSuccess) << fmt::format(
+        "hipMemcpy of {} bytes ({}) failed: {} ({})",
+        len,
+        toDevice ? "host to device" : "device to host",
+        hipGetErrorName(err),
+        hipGetErrorString(err));
+    return;
+  }
+#endif
+  LOG(FATAL) << fmt::format(
+      "Payload fill/verify is not supported for rdma_mode={} in this build; "
+      "use rdma_mode=cpu or rdma_mode=rocm",
+      rdmaModeToString(mode));
+}
+
+void copyHostToBuffer(
+    RdmaMode::Value mode,
+    void* dst,
+    const void* src,
+    size_t len) {
+  copyViaDevice(mode, dst, src, len, /*toDevice=*/true);
+}
+
+void copyBufferToHost(
+    RdmaMode::Value mode,
+    void* dst,
+    const void* src,
+    size_t len) {
+  copyViaDevice(mode, dst, src, len, /*toDevice=*/false);
+}
 
 void fillBufferWithPattern(
     void* buf,
