@@ -43,7 +43,19 @@ endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS_DEBUG "-Wall -O0 -g")
 set(CMAKE_CXX_FLAGS_RELEASE "-Wall -O2")
-add_definitions(-DNO_CUDA -DNO_ROCM)
+add_definitions(-DNO_CUDA)
+# Optional ROCm memory backend (rdma_gen/memory/RocmMemory.cpp: HIP VMM +
+# dmabuf). Off by default so existing builds are unchanged.
+option(RDMA_GEN_ROCM "Build the ROCm (HIP VMM + dmabuf) memory backend" OFF)
+if(RDMA_GEN_ROCM)
+  set(ROCM_PATH "/opt/rocm" CACHE PATH "ROCm install prefix")
+  add_definitions(-D__HIP_PLATFORM_AMD__)
+  include_directories(${ROCM_PATH}/include)
+  link_directories(${ROCM_PATH}/lib)
+  message(STATUS "RDMA_GEN_ROCM=ON: HIP from ${ROCM_PATH}")
+else()
+  add_definitions(-DNO_ROCM)
+endif()
 
 # Optionally build with LTO
 option(BUILD_WITH_LTO "BUILD_WITH_LTO" OFF)
@@ -134,6 +146,9 @@ else()
 endif()
 
 # Find HIP
+if(RDMA_GEN_ROCM)
+  list(APPEND LIBS_COMMON_GPU -lamdhip64)
+endif()
 # set(CMAKE_PREFIX_PATH "${ROCM_PATH};/opt/rocm;$CMAKE_PREFIX_PATH")
 # find_package(HIP)
 # if(HIP_FOUND)
