@@ -398,6 +398,8 @@ int clientMain(
         });
   }
   const auto writesBeforeImm = params.writes_before_imm;
+  // Host staging buffer used to build the payload for GPU-memory buffers.
+  std::vector<uint8_t> payloadStage;
 
   // To make linter happy
   CHECK(!msgSentVec.empty());
@@ -425,14 +427,22 @@ int clientMain(
       rcBuf.maybe_imm_data = msgSentVec[rcBuf.qp_idx] / (writesBeforeImm + 1);
     }
     if (fillPayload && rcBuf.buf != nullptr) {
+      // For GPU memory the payload is built in a host staging buffer and then
+      // copied into the registered buffer; a host write through the device
+      // pointer would fault.
+      const bool deviceMem = isDeviceMemoryMode(params.rdma_mode);
+      if (deviceMem) {
+        payloadStage.resize(rcBuf.len);
+      }
+      void* const fillDst = deviceMem ? payloadStage.data() : rcBuf.buf;
       if (FLAGS_randomize_payload) {
-        fillBufferWithRandom(rcBuf.buf, rcBuf.len);
+        fillBufferWithRandom(fillDst, rcBuf.len);
         VLOG(1) << fmt::format(
             "msg[{}] qp[{}] len={}: {}",
             msgSent,
             rcBuf.qp_idx,
             rcBuf.len,
-            hexDumpBuffer(rcBuf.buf, rcBuf.len, 64));
+            hexDumpBuffer(fillDst, rcBuf.len, 64));
       } else if (!fileData.empty()) {
         // Fill the buffer with the file pattern - Always start from the
         // beginning of the file for each message (fo = 0). Support for
@@ -440,11 +450,15 @@ int clientMain(
         // by moving the fo variable to the outer loop, but starting defensively
         // here.
         size_t fo = 0;
-        fillBufferFromFilePattern(rcBuf.buf, rcBuf.len, fileData, fo);
+        fillBufferFromFilePattern(fillDst, rcBuf.len, fileData, fo);
       } else {
         size_t ci = 0;
         uint32_t mtuBytes = ibvMtuToBytes(clientParams.mtus.at(baseIdx));
-        fillBufferWithPattern(rcBuf.buf, rcBuf.len, mtuBytes, ci);
+        fillBufferWithPattern(fillDst, rcBuf.len, mtuBytes, ci);
+      }
+      if (deviceMem) {
+        copyHostToBuffer(
+            params.rdma_mode, rcBuf.buf, payloadStage.data(), rcBuf.len);
       }
     }
     client->postBuffer(rcBuf);
@@ -588,6 +602,8 @@ int serverMain(
   }
   const bool verifyPayload = FLAGS_verify_payload_exchange;
   const uint32_t mtuBytes = verifyPayload ? ibvMtuToBytes(params.mtu) : 0;
+  // Host staging buffer used to verify payloads that landed in GPU memory.
+  std::vector<uint8_t> payloadStage;
 
   switch (opType) {
     case OperationType::SendReceive:
@@ -635,14 +651,23 @@ int serverMain(
           return 1;
         }
         if (verifyPayload && rcBuf.buf != nullptr) {
+          // For GPU memory, copy the received bytes to a host staging buffer
+          // first; the verify helpers read through a host pointer.
+          const void* verifySrc = rcBuf.buf;
+          if (isDeviceMemoryMode(params.rdma_mode)) {
+            payloadStage.resize(rcBuf.len);
+            copyBufferToHost(
+                params.rdma_mode, payloadStage.data(), rcBuf.buf, rcBuf.len);
+            verifySrc = payloadStage.data();
+          }
           if (!fileData.empty()) {
             size_t fo = 0;
-            CHECK(
-                verifyBufferFromFilePattern(rcBuf.buf, rcBuf.len, fileData, fo))
+            CHECK(verifyBufferFromFilePattern(
+                verifySrc, rcBuf.len, fileData, fo))
                 << "Data verification failed for recv buffer";
           } else {
             size_t ci = 0;
-            CHECK(verifyBufferPattern(rcBuf.buf, rcBuf.len, mtuBytes, ci))
+            CHECK(verifyBufferPattern(verifySrc, rcBuf.len, mtuBytes, ci))
                 << "Data verification failed for recv buffer";
           }
         }
