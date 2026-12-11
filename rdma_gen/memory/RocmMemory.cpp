@@ -410,8 +410,6 @@ void RocmMemory::regBlock(int buffer_cap) {
   }
 
   if (dmabufFd >= 0) {
-    dmabufFds_.push_back(dmabufFd);
-
     // Register the dmabuf with RDMA
     auto mr = ctx()->pd_adapter->registerDmabuf(
         0, // offset
@@ -425,6 +423,11 @@ void RocmMemory::regBlock(int buffer_cap) {
         "Registered ROCm GPU memory block via dmabuf: fd={}, len={}",
         dmabufFd,
         len);
+
+    // The MR holds its own reference to the dmabuf; the fd is not needed
+    // anymore. Keeping one fd per buffer open exhausts RLIMIT_NOFILE (1024 in
+    // a default container) with qp_cap * buffer_cap buffers.
+    close(dmabufFd);
 
     ctx()->mr_list.emplace_back(std::move(mr));
   } else {
@@ -457,8 +460,6 @@ void RocmMemory::regBuffers(int buffer_cap) {
       }
 
       if (dmabufFd >= 0) {
-        dmabufFds_.push_back(dmabufFd);
-
         // Register the dmabuf with RDMA
         auto mr = ctx()->pd_adapter->registerDmabuf(
             0, // offset
@@ -473,6 +474,10 @@ void RocmMemory::regBuffers(int buffer_cap) {
             idx,
             dmabufFd,
             len);
+
+        // The MR holds its own reference to the dmabuf; close the fd now so
+        // thousands of buffers do not exhaust RLIMIT_NOFILE.
+        close(dmabufFd);
 
         ctx()->mr_list.emplace_back(std::move(mr));
       } else {
