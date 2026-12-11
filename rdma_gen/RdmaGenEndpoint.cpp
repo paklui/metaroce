@@ -355,7 +355,12 @@ uint32_t RdmaGenEndpoint::getSendFlags(const int qp_idx, const uint32_t len) {
   uint32_t inline_send_flag = 0;
   uint32_t execution_fence_flag =
       params_.use_execution_fence ? IBV_SEND_FENCE : 0;
-  if (len <= ctx()->max_inline_data[qp_idx]) {
+  // Inline sends make the provider memcpy the payload from the registered
+  // buffer on the host CPU while posting the WQE. That is invalid when the
+  // buffer is device memory (rdma_mode=rocm or gpu) and crashes the sender.
+  const bool deviceMemory = params_.rdma_mode == RdmaMode::RocmRdma ||
+      params_.rdma_mode == RdmaMode::GpuRdma;
+  if (!deviceMemory && len <= ctx()->max_inline_data[qp_idx]) {
     inline_send_flag = IBV_SEND_INLINE;
   }
   return ctx()->base_send_flags | inline_send_flag | execution_fence_flag;
