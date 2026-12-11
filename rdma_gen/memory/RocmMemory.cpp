@@ -45,14 +45,6 @@ static void registerAtexitHandler() {
 }
 
 RocmMemory::~RocmMemory() {
-  // Close all dmabuf file descriptors first (before HIP cleanup)
-  for (int fd : dmabufFds_) {
-    if (fd >= 0) {
-      close(fd);
-    }
-  }
-  dmabufFds_.clear();
-
   // Only attempt HIP cleanup if the runtime is still valid (not during exit)
   if (g_hipRuntimeValid.load(std::memory_order_acquire)) {
     // Clean up VM allocations in reverse order
@@ -410,8 +402,6 @@ void RocmMemory::regBlock(int buffer_cap) {
   }
 
   if (dmabufFd >= 0) {
-    dmabufFds_.push_back(dmabufFd);
-
     // Register the dmabuf with RDMA
     auto mr = ctx()->pd_adapter->registerDmabuf(
         0, // offset
@@ -426,10 +416,17 @@ void RocmMemory::regBlock(int buffer_cap) {
         dmabufFd,
         len);
 
+    // The MR holds its own reference to the dmabuf; the fd is not needed
+    // anymore. Keeping one fd per buffer open exhausts RLIMIT_NOFILE (1024 in
+    // a default container) with qp_cap * buffer_cap buffers.
+    close(dmabufFd);
+
     ctx()->mr_list.emplace_back(std::move(mr));
   } else {
     // Fallback to direct ibv_reg_mr
-    LOG(WARNING) << "dmabuf export not available, falling back to ibv_reg_mr";
+    LOG(WARNING) << "dmabuf export not available, falling back to ibv_reg_mr "
+                    "on the GPU pointer (this only works with peer-memory "
+                    "support; check RLIMIT_NOFILE and the amdgpu dmabuf export)";
     auto mr = ctx()->pd_adapter->registerMemory(
         ctx()->gpu_buffers[0], len, accessFlags_);
     ctx()->mr_list.emplace_back(std::move(mr));
@@ -457,8 +454,6 @@ void RocmMemory::regBuffers(int buffer_cap) {
       }
 
       if (dmabufFd >= 0) {
-        dmabufFds_.push_back(dmabufFd);
-
         // Register the dmabuf with RDMA
         auto mr = ctx()->pd_adapter->registerDmabuf(
             0, // offset
@@ -474,11 +469,17 @@ void RocmMemory::regBuffers(int buffer_cap) {
             dmabufFd,
             len);
 
+        // The MR holds its own reference to the dmabuf; close the fd now so
+        // thousands of buffers do not exhaust RLIMIT_NOFILE.
+        close(dmabufFd);
+
         ctx()->mr_list.emplace_back(std::move(mr));
       } else {
         // Fallback to direct ibv_reg_mr
         LOG(WARNING) << "dmabuf export not available for buffer " << idx
-                     << ", falling back to ibv_reg_mr";
+                     << ", falling back to ibv_reg_mr on the GPU pointer (this "
+                        "only works with peer-memory support; check "
+                        "RLIMIT_NOFILE and the amdgpu dmabuf export)";
         auto mr = ctx()->pd_adapter->registerMemory(
             ctx()->gpu_buffers[idx], len, accessFlags_);
         ctx()->mr_list.emplace_back(std::move(mr));

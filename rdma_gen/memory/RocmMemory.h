@@ -69,8 +69,6 @@ class RocmMemory : public RdmaGenMemory {
 
   int hipDeviceId_{0};
   size_t granularity_{0};
-  // Store dmabuf file descriptors for cleanup
-  std::vector<int> dmabufFds_;
   // Store VM allocation handles for cleanup
   std::vector<hipMemGenericAllocationHandle_t> vmHandles_;
   // Store VM allocation pointers for cleanup
